@@ -1,0 +1,17 @@
+{
+  "name": "meeting-transcriber",
+  "version": "1.0.0",
+  "description": "AI meeting/audio to text transcriber — record, transcribe, summarize, and label speakers for free",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "start:local": "node --env-file=.env server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mammoth": "^1.12.1",
+    "multer": "^2.0.1",
+    "pg": "^8.13.3"
+  }
+}

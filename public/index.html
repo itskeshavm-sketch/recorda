@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meeting Transcriber — AI Audio to Text</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --bg-2: #0f1420;
+      --surface: rgba(255,255,255,.04);
+      --surface-2: rgba(255,255,255,.07);
+      --border: rgba(255,255,255,.08);
+      --border-strong: rgba(255,255,255,.14);
+      --text: #e7e9ee;
+      --muted: #9aa3b5;
+      --muted-2: #6b7488;
+      --accent: #6366f1;
+      --accent-2: #8b5cf6;
+      --accent-3: #22d3ee;
+      --ok: #34d399;
+      --err: #f87171;
+      --warn: #fbbf24;
+      --grad: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #22d3ee 100%);
+      --radius: 14px;
+      --shadow: 0 8px 30px rgba(0,0,0,.35);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
+      background: radial-gradient(1200px 800px at 80% -10%, rgba(99,102,241,.12), transparent 60%),
+                  radial-gradient(900px 600px at -10% 20%, rgba(34,211,238,.07), transparent 55%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .app { display: flex; min-height: 100vh; }
+
+    /* ================= SIDEBAR ================= */
+    .sidebar {
+      width: 232px; flex-shrink: 0;
+      background: rgba(10,12,18,.6);
+      border-right: 1px solid var(--border);
+      padding: 22px 14px;
+      display: flex; flex-direction: column; gap: 8px;
+      position: sticky; top: 0; height: 100vh;
+      backdrop-filter: blur(10px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; }
+    .brand .logo {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: var(--grad);
+      display: grid; place-items: center; font-size: 19px;
+      box-shadow: 0 4px 14px rgba(99,102,241,.4);
+    }
+    .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+    .brand .sub { font-size: 10.5px; color: var(--muted-2); letter-spacing: .5px; text-transform: uppercase; }
+
+    .nav-label { font-size: 10.5px; color: var(--muted-2); letter-spacing: .8px; text-transform: uppercase; padding: 12px 12px 6px; }
+    #tabs { display: flex; flex-direction: column; gap: 4px; }
+    #tabs button {
+      display: flex; align-items: center; gap: 11px;
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 10px 12px; border-radius: 10px; cursor: pointer;
+      font-size: 14px; font-weight: 600; text-align: left; transition: all .15s;
+      font-family: inherit;
+    }
+    #tabs button:hover { background: var(--surface); color: var(--text); }
+    #tabs button.active { background: var(--surface-2); border-color: var(--border); color: #fff; }
+    #tabs button .ic { width: 20px; text-align: center; font-size: 16px; }
+
+    .sidebar .foot { margin-top: auto; padding: 14px 10px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+    .pill { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; }
+    .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.off { background: var(--muted-2); }
+    .pill small { color: var(--muted-2); margin-left: auto; }
+
+    /* ================= MAIN ================= */
+    .main { flex: 1; padding: 30px 34px 80px; min-width: 0; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 26px; gap: 12px; flex-wrap: wrap; }
+    .topbar h1 { font-size: 22px; margin: 0; font-weight: 700; }
+    .topbar h1 span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .topbar .model { font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); padding: 7px 12px; border-radius: 20px; }
+
+    .tab { display: none; animation: fade .25s ease; }
+    .tab.active { display: block; }
+    @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+    /* ================= CARDS ================= */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; backdrop-filter: blur(8px); }
+    .card-title { font-size: 16px; font-weight: 700; margin: 0 0 4px; }
+    .card-sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+
+    /* ================= DROPZONE ================= */
+    .dropzone {
+      border: 2px dashed var(--border-strong); border-radius: var(--radius);
+      padding: 44px 24px; text-align: center; cursor: pointer;
+      transition: all .2s; background: var(--surface);
+    }
+    .dropzone:hover, .dropzone.drag { border-color: var(--accent-3); background: rgba(99,102,241,.06); box-shadow: 0 0 0 4px rgba(99,102,241,.12); }
+    .dropzone .icon { font-size: 38px; margin-bottom: 8px; }
+    .dropzone p { margin: 8px 0 4px; font-weight: 600; }
+    .dropzone small { color: var(--muted-2); }
+    input[type=file] { display: none; }
+
+    /* ================= BUTTONS ================= */
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; justify-content: center;
+      background: var(--grad); color: #fff; border: none; border-radius: 10px;
+      padding: 11px 18px; font-size: 14px; font-weight: 700; cursor: pointer;
+      transition: transform .1s, opacity .15s, box-shadow .15s;
+      box-shadow: 0 4px 14px rgba(99,102,241,.3); font-family: inherit;
+    }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(99,102,241,.4); }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+    .btn.ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); box-shadow: none; }
+    .btn.ghost:hover { border-color: var(--accent); background: rgba(99,102,241,.12); }
+    .btn.danger { background: linear-gradient(135deg,#ef4444,#dc2626); box-shadow: 0 4px 14px rgba(239,68,68,.25); }
+    .btn.rec { background: linear-gradient(135deg,#f43f5e,#e11d48); box-shadow: 0 4px 14px rgba(244,63,94,.3); }
+    .btn.rec.recording { animation: pulse 1.2s infinite; }
+    .btn.sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+    @keyframes pulse { 50% { opacity: .55; } }
+
+    .controls { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+    .controls .file-note { color: var(--muted); font-size: 13px; }
+    .hint { color: var(--muted); font-size: 12.5px; margin: 12px 0 0; line-height: 1.6; }
+    .hint b { color: var(--text); }
+
+    /* ================= LEVELS ================= */
+    #levels { margin-top: 14px; font-size: 13px; font-family: ui-monospace, Consolas, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; color: var(--muted); }
+    #levels.warn { color: var(--err); border-color: rgba(248,113,113,.4); }
+
+    /* ================= STATUS ================= */
+    .status { margin-top: 14px; font-size: 13.5px; min-height: 20px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+    .status.err { color: var(--err); }
+    .status.ok { color: var(--ok); }
+    .spinner {
+      display: inline-block; width: 15px; height: 15px; flex-shrink: 0;
+      border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent-3);
+      border-radius: 50%; animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ================= OUTPUT ================= */
+    .output { display: none; margin-top: 24px; }
+    .output.show { display: block; }
+    .output-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+    .output-head h2 { font-size: 16px; margin: 0; }
+    .output-head .meta { color: var(--muted); font-size: 12px; }
+    .output-head .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    #transcript {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; min-height: 180px; max-height: 480px; overflow: auto;
+      white-space: pre-wrap; line-height: 1.7; font-size: 14.5px;
+    }
+    .summary-box { margin-bottom: 18px; border: 1px solid rgba(99,102,241,.5); background: rgba(99,102,241,.07); border-radius: 12px; padding: 16px; }
+    .summary-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .summary-head h2 { font-size: 15px; margin: 0; }
+    #summaryText { white-space: pre-wrap; line-height: 1.65; font-size: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--border); border-radius: 8px; padding: 14px; max-height: 380px; overflow: auto; }
+
+    /* ================= SELECT / INPUT ================= */
+    .select-row { display: flex; gap: 12px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+    select, .text-input {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong);
+      padding: 9px 12px; border-radius: 10px; font-size: 14px; font-family: inherit;
+    }
+    select:focus, .text-input:focus { outline: none; border-color: var(--accent); }
+    .text-input { flex: 1; min-width: 180px; }
+    label.small { color: var(--muted); font-size: 13px; }
+
+    /* ================= LIBRARY ================= */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+    .lcard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; transition: border-color .15s, transform .15s; display: flex; flex-direction: column; }
+    .lcard:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .lcard .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .lcard .title { font-weight: 700; font-size: 14.5px; line-height: 1.3; }
+    .lcard .sub { color: var(--muted-2); font-size: 12px; margin-top: 4px; }
+    .lcard .badge { font-size: 10.5px; padding: 3px 9px; border-radius: 20px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; white-space: nowrap; }
+    .badge.audio { background: rgba(52,211,153,.14); color: var(--ok); }
+    .badge.zoom { background: rgba(251,191,36,.14); color: var(--warn); }
+    .badge.teams { background: rgba(124,124,255,.15); color: #9d9dff; }
+    .badge.manual { background: rgba(154,162,177,.14); color: var(--muted); }
+    .lcard .actions { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; }
+    .lcard .actions .btn { flex: 1; justify-content: center; }
+    .empty { color: var(--muted); text-align: center; padding: 60px 20px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+    .empty .big { font-size: 40px; margin-bottom: 10px; }
+
+    /* ================= SYNC ================= */
+    .sync-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .sync-card { display: flex; flex-direction: column; }
+    .sync-card .status { margin-top: 12px; }
+    pre.steps { background: rgba(0,0,0,.3); border: 1px solid var(--border); border-radius: 10px; padding: 16px; font-size: 12px; overflow: auto; color: #c3cadb; line-height: 1.6; margin: 0; }
+
+    /* ================= TOASTS ================= */
+    #toasts { position: fixed; top: 18px; right: 18px; z-index: 100; display: flex; flex-direction: column; gap: 10px; max-width: 340px; }
+    .toast {
+      background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text);
+      padding: 12px 16px; border-radius: 12px; font-size: 13.5px; box-shadow: var(--shadow);
+      display: flex; gap: 10px; align-items: flex-start; animation: slidein .25s ease;
+      backdrop-filter: blur(10px);
+    }
+    .toast.ok { border-color: rgba(52,211,153,.5); }
+    .toast.err { border-color: rgba(248,113,113,.55); }
+    .toast .t-ic { font-size: 16px; line-height: 1.2; }
+    @keyframes slidein { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
+
+    /* ================= RESPONSIVE ================= */
+    @media (max-width: 820px) {
+      .app { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; flex-direction: column; padding: 14px; }
+      .brand { padding-bottom: 10px; }
+      #tabs { flex-direction: row; overflow-x: auto; }
+      #tabs button { white-space: nowrap; }
+      .sidebar .foot { flex-direction: row; flex-wrap: wrap; }
+      .main { padding: 22px 16px 60px; }
+      .sync-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">🎙️</div>
+        <div>
+          <div class="name">Transcriber</div>
+          <div class="sub">Meeting AI</div>
+        </div>
+      </div>
+      <div class="nav-label">Workspace</div>
+      <nav id="tabs">
+        <button data-tab="transcribe" class="active"><span class="ic">🎙️</span> Transcribe</button>
+        <button data-tab="import"><span class="ic">📄</span> Import</button>
+        <button data-tab="library"><span class="ic">📚</span> Library</button>
+        <button data-tab="sync"><span class="ic">🔗</span> Zoom &amp; Teams</button>
+      </nav>
+      <div class="foot" id="statusPills"></div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <h1>Meeting <span>Transcriber</span></h1>
+        <div class="model" id="modelTag">status: loading…</div>
+      </div>
+
+      <!-- ============ TRANSCRIBE ============ -->
+      <section class="tab active" id="tab-transcribe">
+        <div class="card">
+          <h2 class="card-title">Record or upload a meeting</h2>
+          <p class="card-sub">Capture audio from your meeting tab, your mic, or both — then transcribe for free.</p>
+          <div class="dropzone" id="dropzone">
+            <div class="icon">🎙️</div>
+            <p>Drop an audio file here, or click to browse</p>
+            <small>mp3 · wav · m4a · ogg · flac · webm · aac (max 25MB)</small>
+            <input type="file" id="fileInput" accept="audio/*,.mp4" />
+          </div>
+          <div class="controls">
+            <button id="recordBtn" class="btn ghost">● Record mic</button>
+            <button id="captureTabBtn" class="btn ghost">🎬 Capture meeting tab</button>
+            <button id="fullRecBtn" class="btn ghost">🎙️+🎬 Record full meeting</button>
+            <button id="stopBtn" class="btn rec" disabled>■ Stop</button>
+            <button id="transcribeBtn" class="btn" disabled>Transcribe audio</button>
+            <span class="file-note" id="fileName"></span>
+          </div>
+          <div id="levels" style="display:none;"></div>
+          <p class="hint">
+            <b>Tip:</b> in the picker choose the meeting <b>TAB</b> and check <b>"Share tab audio"</b> — Chrome only captures
+            audio from tabs or the full screen, never from an app window. Use <b>Record full meeting</b> to also capture your mic.
+          </p>
+        </div>
+        <div class="status" id="status"></div>
+
+        <div class="output" id="output">
+          <div class="output-head">
+            <h2>Transcript</h2>
+            <div class="row">
+              <span class="meta" id="meta"></span>
+              <button class="btn ghost sm" id="summaryBtn">✨ Summary</button>
+              <button class="btn ghost sm" id="diarizeBtn">🎙️ Voice speakers</button>
+              <button class="btn ghost sm" id="labelBtn">AI speakers</button>
+              <button class="btn ghost sm" id="copyBtn">Copy</button>
+              <button class="btn ghost sm" id="downloadBtn">Download</button>
+              <button class="btn ghost sm" id="saveBtn">Save</button>
+            </div>
+          </div>
+          <div class="summary-box" id="summaryBox" style="display:none;">
+            <div class="summary-head">
+              <h2>✨ Summary <span class="meta" id="summaryModel"></span></h2>
+              <div class="row">
+                <button class="btn ghost sm" id="summaryCopyBtn">Copy</button>
+                <button class="btn ghost sm" id="summaryDownloadBtn">.md</button>
+                <button class="btn ghost sm" id="summaryHideBtn">Hide</button>
+              </div>
+            </div>
+            <div id="summaryText"></div>
+          </div>
+          <div id="transcript"></div>
+        </div>
+      </section>
+
+      <!-- ============ IMPORT ============ -->
+      <section class="tab" id="tab-import">
+        <div class="card">
+          <h2 class="card-title">Import a transcript</h2>
+          <p class="card-sub">Already have a transcript from Zoom, Teams, or elsewhere? Drop it in and it lands in your library.</p>
+          <div class="dropzone" id="importDropzone">
+            <div class="icon">📄</div>
+            <p>Drop a transcript file here, or click to browse</p>
+            <small>WebVTT (.vtt) · SRT (.srt) · Plain text (.txt) · Word (.docx)</small>
+            <input type="file" id="importInput" accept=".vtt,.srt,.txt,.docx,.text" />
+          </div>
+          <div class="select-row">
+            <label class="small" for="importPlatform">Source:</label>
+            <select id="importPlatform">
+              <option value="manual">Manual / Other</option>
+              <option value="zoom">Zoom</option>
+              <option value="teams">Microsoft Teams</option>
+            </select>
+            <input class="text-input" id="importTitle" placeholder="Meeting title (optional)" />
+            <button id="importBtn" class="btn" disabled>Import transcript</button>
+          </div>
+          <div class="status" id="importStatus"></div>
+        </div>
+        <div class="output" id="importOutput">
+          <div class="output-head">
+            <h2>Imported</h2>
+            <div class="row">
+              <button class="btn ghost sm" id="importCopyBtn">Copy</button>
+              <button class="btn ghost sm" id="importDownloadBtn">Download .txt</button>
+            </div>
+          </div>
+          <div id="importTranscript"></div>
+        </div>
+      </section>
+
+      <!-- ============ LIBRARY ============ -->
+      <section class="tab" id="tab-library">
+        <div class="status" id="libStatus"></div>
+        <div class="grid" id="libraryList"></div>
+      </section>
+
+      <!-- ============ SYNC ============ -->
+      <section class="tab" id="tab-sync">
+        <div class="sync-grid">
+          <div class="card sync-card">
+            <h2 class="card-title">Zoom <span class="pill" id="zoomPill" style="display:inline-flex;"></span></h2>
+            <p class="card-sub">Auto-pull transcripts of cloud-recorded meetings via server-to-server OAuth. Requires a paid Zoom plan.</p>
+            <button id="zoomSyncBtn" class="btn ghost">Sync recent recordings</button>
+            <div class="status" id="zoomStatus"></div>
+          </div>
+          <div class="card sync-card">
+            <h2 class="card-title">Microsoft Teams <span class="pill" id="teamsPill" style="display:inline-flex;"></span></h2>
+            <p class="card-sub">Pull meeting transcripts via Microsoft Graph (free with an M365 tenant + admin consent).</p>
+            <button id="teamsSyncBtn" class="btn ghost">Sync Teams meetings</button>
+            <div class="status" id="teamsStatus"></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px;">
+          <h2 class="card-title">Setup steps</h2>
+          <pre class="steps" id="setupSteps"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>

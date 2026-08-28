@@ -1,0 +1,25 @@
+# Render Blueprint — deploy with one click at:
+# https://render.com/new   (or: New + > Blueprint, connect this repo)
+services:
+  - type: web
+    name: meeting-transcriber
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: meeting-transcriber-db
+          property: connectionString
+
+databases:
+  - name: meeting-transcriber-db
+    plan: free
