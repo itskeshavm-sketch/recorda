@@ -25,9 +25,9 @@ function setStatus(id, msg, type = '') {
 }
 
 function toast(msg, type = 'info') {
-  const icons = { ok: 'âœ…', err: 'âš ï¸', info: 'â„¹ï¸' };
+  const icons = { ok: '✅', err: '⚠️', info: 'ℹ️' };
   const box = el('div', 'toast ' + type);
-  box.append(el('span', 't-ic', icons[type] || 'â„¹ï¸'), el('span', '', msg));
+  box.append(el('span', 't-ic', icons[type] || 'ℹ️'), el('span', '', msg));
   $('toasts').append(box);
   setTimeout(() => { box.style.opacity = '0'; box.style.transition = 'opacity .3s'; setTimeout(() => box.remove(), 320); }, 4200);
 }
@@ -46,10 +46,10 @@ async function init() {
   try {
     const r = await fetch('/api/health');
     const j = await r.json();
-    $('modelTag').textContent = `${j.model} Â· summary ${j.orKeySet ? 'on' : 'off'} Â· diarize ${j.dgKeySet ? 'on' : 'off'}`;
+    $('modelTag').textContent = `Poolside ${j.summaryModel} · diarize ${j.dgKeySet ? 'on' : 'off'}`;
     const pills = [
       ['Groq', j.keySet],
-      ['OpenRouter', j.orKeySet],
+      ['Poolside', j.orKeySet],
       ['Deepgram', j.dgKeySet],
       ['Zoom', j.zoom],
       ['Teams', j.teams],
@@ -74,6 +74,7 @@ const transcribeBtn = $('transcribeBtn');
 const recordBtn = $('recordBtn');
 const captureTabBtn = $('captureTabBtn');
 const fullRecBtn = $('fullRecBtn');
+const autoBtn = $('autoBtn');
 const stopBtn = $('stopBtn');
 const outputEl = $('output');
 const transcriptEl = $('transcript');
@@ -115,17 +116,20 @@ transcribeBtn.addEventListener('click', async () => {
   if (micFile) fd.append('mic', micFile);
   transcribeBtn.disabled = true;
   outputEl.classList.remove('show');
-  spinner(micFile ? 'Transcribing meeting + your voiceâ€¦ (may take ~1 min)' : 'Transcribingâ€¦ (can take a minute for long audio)');
+  spinner(micFile ? 'Transcribing meeting + your voice… (may take ~1 min)' : 'Transcribing… (can take a minute for long audio)');
   try {
     const r = await fetch('/api/transcribe', { method: 'POST', body: fd });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     lastResult = { text: j.text, record: j.record };
     transcriptEl.textContent = j.text || '(empty transcript)';
-    metaEl.textContent = `${selectedFile.name}${micFile ? ' + your mic' : ''} Â· ${j.model}`;
+    metaEl.textContent = `${selectedFile.name}${micFile ? ' + your mic' : ''} · ${j.model} · 🕐 auto-deletes after 1 week`;
     outputEl.classList.add('show');
-    setStatus('status', 'Done. Saved to library.', 'ok');
-    toast('Transcript saved to library.', 'ok');
+    refreshSpeakersPanel();
+    chatBox.style.display = 'block';
+    resetChat();
+    setStatus('status', 'Done. Saved to library. 🕐 Valid only for one week (auto-deleted).', 'ok');
+    toast('Transcript saved. Valid only for one week.', 'ok');
   } catch (e) {
     setStatus('status', 'Error: ' + e.message, 'err');
     toast('Transcription failed: ' + e.message, 'err');
@@ -169,7 +173,7 @@ function startLevels(micTracks, screenTracks) {
     return p;
   };
   const bar = (v) => {
-    const levels = 'â–â–‚â–ƒâ–„â–…â–†â–‡â–ˆ';
+    const levels = '▁▂▃▄▅▆▇█';
     const n = Math.min(7, Math.max(0, Math.round(v * 8) - 1));
     return levels[n];
   };
@@ -179,8 +183,8 @@ function startLevels(micTracks, screenTracks) {
     const s = peakOf(scrMeter);
     const silent = s < 0.01 && m > 0.02;
     levelsEl.classList.toggle('warn', silent);
-    levelsEl.textContent = `ðŸŽ™ï¸ Mic: ${m.toFixed(2)} ${bar(m)}   ðŸ“¢ Meeting/tab: ${s.toFixed(2)} ${bar(s)}`;
-    if (silent) levelsEl.textContent += '   âš  Meeting audio is silent â€” you likely shared a window, not the tab.';
+    levelsEl.textContent = `🎙️ Mic: ${m.toFixed(2)} ${bar(m)}   📢 Meeting/tab: ${s.toFixed(2)} ${bar(s)}`;
+    if (silent) levelsEl.textContent += '   ⚠️ Meeting audio is silent — you likely shared a window, not the tab.';
   }, 250);
 }
 
@@ -196,7 +200,7 @@ labelBtn.addEventListener('click', async () => {
     return;
   }
   labelBtn.disabled = true;
-  setStatus('status', 'Labeling speakers with AIâ€¦');
+  setStatus('status', 'Labeling speakers with AI…');
   try {
     const r = await fetch('/api/speakers', {
       method: 'POST',
@@ -206,8 +210,9 @@ labelBtn.addEventListener('click', async () => {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     transcriptEl.textContent = j.text;
-    metaEl.textContent = `${metaEl.textContent.split(' Â· ')[0]} Â· ${j.model} Â· labeled`;
-    setStatus('status', 'Speakers labeled as Speaker 1 / Speaker 2 â€” use find & replace to set real names.', 'ok');
+    metaEl.textContent = `${metaEl.textContent.split(' · ')[0]} · ${j.model} · labeled`;
+    refreshSpeakersPanel();
+    setStatus('status', 'Speakers labeled as Speaker 1 / Speaker 2 — use the "Rename speakers" panel below to set real names.', 'ok');
     toast('Speakers labeled (text-based).', 'ok');
   } catch (e) {
     setStatus('status', 'Error: ' + e.message, 'err');
@@ -226,6 +231,15 @@ const summaryModel = $('summaryModel');
 const summaryCopyBtn = $('summaryCopyBtn');
 const summaryDownloadBtn = $('summaryDownloadBtn');
 const summaryHideBtn = $('summaryHideBtn');
+const summaryTemplate = $('summaryTemplate');
+const statsBtn = $('statsBtn');
+const statsBox = $('statsBox');
+const statsContent = $('statsContent');
+const statsHideBtn = $('statsHideBtn');
+const speakersBox = $('speakersBox');
+const speakersList = $('speakersList');
+const speakersApplyBtn = $('speakersApplyBtn');
+const speakersHideBtn = $('speakersHideBtn');
 let lastSummary = '';
 
 summaryBtn.addEventListener('click', async () => {
@@ -235,18 +249,19 @@ summaryBtn.addEventListener('click', async () => {
     return;
   }
   summaryBtn.disabled = true;
-  summaryBtn.textContent = 'Summarizingâ€¦';
+  const prevLabel = summaryBtn.textContent;
+  summaryBtn.textContent = 'Summarizing…';
   try {
     const r = await fetch('/api/summarize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, template: summaryTemplate?.value || 'standard' }),
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     lastSummary = j.summary;
     summaryText.textContent = j.summary;
-    summaryModel.textContent = `via ${j.model}`;
+    summaryModel.textContent = `via ${j.model} · template: ${summaryTemplate?.value || 'standard'}`;
     summaryBox.style.display = 'block';
     setStatus('status', 'Summary generated.', 'ok');
     toast('Summary generated.', 'ok');
@@ -255,7 +270,7 @@ summaryBtn.addEventListener('click', async () => {
     toast('Summary failed: ' + e.message, 'err');
   } finally {
     summaryBtn.disabled = false;
-    summaryBtn.textContent = 'âœ¨ Generate summary';
+    summaryBtn.textContent = prevLabel;
   }
 });
 
@@ -270,6 +285,220 @@ summaryDownloadBtn.addEventListener('click', () => downloadText(lastSummary, 'su
 
 summaryHideBtn.addEventListener('click', () => { summaryBox.style.display = 'none'; });
 
+/* ================= CHAT Q&A ================= */
+const chatBox = $('chatBox');
+const chatMsgs = $('chatMsgs');
+const chatForm = $('chatForm');
+const chatInput = $('chatInput');
+const chatSendBtn = $('chatSendBtn');
+const chatClearBtn = $('chatClearBtn');
+let chatHistory = [];
+let chatBusy = false;
+
+function resetChat() {
+  chatHistory = [];
+  chatMsgs.innerHTML = '<div class="chat-empty">Ask anything — e.g. "What were the action items?", "What did Jake say about the launch?", "Summarize the disagreement in 2 lines."</div>';
+}
+resetChat();
+
+chatClearBtn.addEventListener('click', () => { resetChat(); chatInput.focus(); });
+
+
+function appendMsg(role, text) {
+  const empty = chatMsgs.querySelector('.chat-empty');
+  if (empty) empty.remove();
+  const m = el('div', 'msg ' + role);
+  m.textContent = text;
+  chatMsgs.append(m);
+  chatMsgs.scrollTop = chatMsgs.scrollHeight;
+  return m;
+}
+
+chatForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const question = chatInput.value.trim();
+  if (!question || chatBusy) return;
+  const ctx = transcriptEl.textContent || '';
+  if (!ctx || ctx === '(empty transcript)') {
+    toast('Transcribe something first to chat about it.', 'err');
+    return;
+  }
+  chatBusy = true;
+  chatInput.value = '';
+  appendMsg('user', question);
+  const thinking = appendMsg('assistant', 'Thinking…');
+  thinking.classList.add('thinking');
+  chatSendBtn.disabled = true;
+  try {
+    const r = await fetch('/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: ctx, question, history: chatHistory }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    thinking.classList.remove('thinking');
+    thinking.textContent = j.answer;
+    chatHistory.push({ role: 'user', content: question });
+    chatHistory.push({ role: 'assistant', content: j.answer });
+    if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
+  } catch (err) {
+    thinking.classList.remove('thinking');
+    thinking.textContent = 'Error: ' + err.message;
+  } finally {
+    chatBusy = false;
+    chatSendBtn.disabled = false;
+    chatInput.focus();
+  }
+});
+
+/* ================= RENAME SPEAKERS ================= */
+function detectSpeakers(text) {
+  const names = new Set();
+  const re = /^([A-Za-z0-9][A-Za-z0-9 _.'-]{0,50}):\s/gm;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const name = m[1].trim();
+    if (name && name.length <= 50) names.add(name);
+  }
+  return Array.from(names);
+}
+
+function populateSpeakersPanel(names) {
+  speakersList.innerHTML = '';
+  for (const name of names) {
+    const row = el('div', 'speaker-row');
+    row.append(el('span', 'old', name));
+    row.append(el('span', 'arrow', '→'));
+    const input = el('input', 'text-input');
+    input.type = 'text';
+    input.value = name;
+    input.dataset.original = name;
+    input.placeholder = 'Real name';
+    input.style.maxWidth = '220px';
+    row.append(input);
+    speakersList.append(row);
+  }
+}
+
+function refreshSpeakersPanel() {
+  const names = detectSpeakers(transcriptEl.textContent || '');
+  if (names.length >= 1) {
+    populateSpeakersPanel(names);
+    speakersBox.style.display = 'block';
+  } else {
+    speakersBox.style.display = 'none';
+  }
+}
+
+speakersApplyBtn.addEventListener('click', async () => {
+  const inputs = speakersList.querySelectorAll('input');
+  const map = {};
+  let changed = 0;
+  inputs.forEach((inp) => {
+    const orig = inp.dataset.original;
+    const neu = inp.value.trim();
+    if (neu && neu !== orig) {
+      map[orig] = neu;
+      changed++;
+    }
+  });
+  if (!changed) {
+    toast('No changes to apply.', 'info');
+    return;
+  }
+  let text = transcriptEl.textContent || '';
+  for (const [from, to] of Object.entries(map)) {
+    const safe = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp('(^|\\n)' + safe + ':\\s', 'g'), (m, p1) => p1 + to + ': ');
+  }
+  transcriptEl.textContent = text;
+  toast(`Renamed ${changed} speaker(s) in the transcript.`, 'ok');
+
+  if (lastResult && lastResult.record && lastResult.record.id) {
+    try {
+      const r = await fetch('/api/library/' + lastResult.record.id, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ speakerMap: map }),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        lastResult.record = j;
+        toast('Saved rename to library.', 'ok');
+      } else {
+        toast('Couldn’t save rename to library.', 'err');
+      }
+    } catch (e) {
+      toast('Rename save error: ' + e.message, 'err');
+    }
+  }
+  refreshSpeakersPanel();
+});
+
+speakersHideBtn.addEventListener('click', () => { speakersBox.style.display = 'none'; });
+
+/* ================= SPEAKER STATS ================= */
+function computeSpeakerStats(text) {
+  const lines = (text || '').split('\n');
+  const byName = new Map();
+  let totalWords = 0;
+  for (const line of lines) {
+    const m = line.match(/^([A-Za-z0-9][A-Za-z0-9 _.'-]{0,50}):\s+(.*)$/);
+    if (!m) continue;
+    const name = m[1].trim();
+    const content = m[2].trim();
+    if (!content) continue;
+    const words = content.split(/\s+/).filter(Boolean).length;
+    totalWords += words;
+    const cur = byName.get(name) || { name, words: 0, segments: 0 };
+    cur.words += words;
+    cur.segments += 1;
+    byName.set(name, cur);
+  }
+  const speakers = Array.from(byName.values()).sort((a, b) => b.words - a.words);
+  for (const s of speakers) {
+    s.percentage = totalWords > 0 ? (s.words / totalWords) * 100 : 0;
+  }
+  return { speakers, totalWords, totalSegments: speakers.reduce((a, s) => a + s.segments, 0) };
+}
+
+function renderSpeakerStats(text) {
+  const stats = computeSpeakerStats(text);
+  const content = $('statsContent');
+  content.innerHTML = '';
+  if (!stats.speakers.length) {
+    content.append(el('div', 'status', 'No speaker labels found. Run "AI speakers" or "🎙️ Voice speakers" first.'));
+    return;
+  }
+  for (const s of stats.speakers) {
+    const row = el('div', 'stat-row');
+    row.append(el('span', 'stat-name', s.name));
+    const bar = el('div', 'stat-bar');
+    const fill = el('div', 'fill');
+    fill.style.width = Math.max(2, Math.round(s.percentage)) + '%';
+    bar.append(fill);
+    row.append(bar);
+    row.append(el('span', 'stat-pct', `${s.percentage.toFixed(1)}%`));
+    row.append(el('span', 'stat-words', `${s.words} words`));
+    content.append(row);
+  }
+  content.append(el('div', 'stats-meta',
+    `Total: ${stats.totalWords} words · ${stats.totalSegments} turns · ${stats.speakers.length} speakers`));
+}
+
+statsBtn.addEventListener('click', () => {
+  const text = transcriptEl.textContent || '';
+  if (!text || text === '(empty transcript)') {
+    toast('Transcribe something first.', 'err');
+    return;
+  }
+  renderSpeakerStats(text);
+  statsBox.style.display = 'block';
+});
+
+statsHideBtn.addEventListener('click', () => { statsBox.style.display = 'none'; });
+
 const diarizeBtn = $('diarizeBtn');
 
 diarizeBtn.addEventListener('click', async () => {
@@ -278,7 +507,7 @@ diarizeBtn.addEventListener('click', async () => {
     return;
   }
   diarizeBtn.disabled = true;
-  diarizeBtn.textContent = 'Listening for voicesâ€¦';
+  diarizeBtn.textContent = 'Listening for voices…';
   const fd = new FormData();
   fd.append('audio', selectedFile);
   if (micFile) fd.append('mic', micFile);
@@ -291,8 +520,9 @@ diarizeBtn.addEventListener('click', async () => {
       return;
     }
     transcriptEl.textContent = j.text;
-    metaEl.textContent = `${selectedFile.name} Â· ${j.model} Â· ${j.speakerCount} speakers by voice`;
+    metaEl.textContent = `${selectedFile.name} · ${j.model} · ${j.speakerCount} speakers by voice`;
     outputEl.classList.add('show');
+    refreshSpeakersPanel();
     setStatus('status', `Separated ${j.speakerCount} speakers by voice (${j.model}). Rename Speaker 1/2 via find & replace.`, 'ok');
     toast(`${j.speakerCount} speakers separated by voice.`, 'ok');
   } catch (e) {
@@ -300,7 +530,7 @@ diarizeBtn.addEventListener('click', async () => {
     toast('Diarization failed: ' + e.message, 'err');
   } finally {
     diarizeBtn.disabled = false;
-    diarizeBtn.textContent = 'ðŸŽ™ï¸ Separate speakers by voice';
+    diarizeBtn.textContent = '🎙️ Separate speakers by voice';
   }
 });
 
@@ -351,7 +581,7 @@ function startRecorder(stream, label, stream2, label2, onDone) {
   stopBtn.classList.add('recording');
   timerId = setInterval(() => {
     const s = Math.round((Date.now() - startTime) / 1000);
-    setStatus('status', `Recordingâ€¦ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    setStatus('status', `Recording… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
   }, 500);
 }
 
@@ -387,56 +617,207 @@ recordBtn.addEventListener('click', async () => {
   }
 });
 
+function showCaptureReminder() {
+  setStatus(
+    'status',
+    '💡 Reminder: in the picker, choose the meeting TAB (not a window) and check "Share tab audio". For Entire Screen, check "Also share system audio". Window audio is not supported.',
+    ''
+  );
+}
+
 captureTabBtn.addEventListener('click', async () => {
-  try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-    const audioTracks = stream.getAudioTracks();
-    if (!audioTracks.length) {
-      stream.getTracks().forEach((t) => t.stop());
-      throw new Error('No audio selected â€” make sure "Share tab audio" is checked in the picker.');
+  showCaptureReminder();
+  setTimeout(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks.length) {
+        stream.getTracks().forEach((t) => t.stop());
+        throw new Error('No audio selected — make sure "Share tab audio" is checked in the picker.');
+      }
+      stream.getVideoTracks().forEach((t) => t.stop());
+      startRecorder(stream, 'meeting-tab');
+    } catch (e) {
+      if (e.name === 'NotAllowedError') setStatus('status', 'Capture cancelled.', '');
+      else setStatus('status', 'Error: ' + e.message, 'err');
     }
-    stream.getVideoTracks().forEach((t) => t.stop());
-    startRecorder(stream, 'meeting-tab');
-  } catch (e) {
-    if (e.name === 'NotAllowedError') setStatus('status', 'Capture cancelled.', '');
-    else setStatus('status', 'Error: ' + e.message, 'err');
-  }
+  }, 500);
 });
 
 fullRecBtn.addEventListener('click', async () => {
-  try {
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-    let screen;
+  showCaptureReminder();
+  setTimeout(async () => {
     try {
-      screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let screen;
+      try {
+        screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      } catch (e) {
+        mic.getTracks().forEach((t) => t.stop());
+        throw e;
+      }
+      if (!screen.getAudioTracks().length) {
+        mic.getTracks().forEach((t) => t.stop());
+        screen.getTracks().forEach((t) => t.stop());
+        throw new Error('No tab audio selected — make sure "Share tab audio" is checked in the picker.');
+      }
+      screen.getVideoTracks().forEach((t) => t.stop());
+      const micTracks = mic.getAudioTracks();
+      const scrTracks = screen.getAudioTracks();
+      const meetingStream = new MediaStream(scrTracks);
+      const micStream = new MediaStream(micTracks);
+      startRecorder(meetingStream, 'meeting', micStream, 'mic', (meetingBlob, micBlob, mime) => {
+        selectedFile = new File([meetingBlob], `meeting-${Date.now()}.webm`, { type: mime });
+        micFile = micBlob && micBlob.size > 0 ? new File([micBlob], `mic-${Date.now()}.webm`, { type: mime }) : null;
+        fileName.textContent = micFile
+          ? `${selectedFile.name} (+ your mic, both will be transcribed)`
+          : selectedFile.name;
+        transcribeBtn.disabled = false;
+      });
+      startLevels(micTracks, scrTracks);
+      setStatus('status', 'Recording full meeting (tab audio + your mic). Both will be transcribed together.');
     } catch (e) {
-      mic.getTracks().forEach((t) => t.stop());
-      throw e;
+      if (e.name === 'NotAllowedError') setStatus('status', 'Capture cancelled.', '');
+      else setStatus('status', 'Error: ' + e.message, 'err');
     }
-    if (!screen.getAudioTracks().length) {
-      mic.getTracks().forEach((t) => t.stop());
-      screen.getTracks().forEach((t) => t.stop());
-      throw new Error('No tab audio selected â€” make sure "Share tab audio" is checked in the picker.');
-    }
-    screen.getVideoTracks().forEach((t) => t.stop());
-    const micTracks = mic.getAudioTracks();
-    const scrTracks = screen.getAudioTracks();
-    const meetingStream = new MediaStream(scrTracks);
-    const micStream = new MediaStream(micTracks);
-    startRecorder(meetingStream, 'meeting', micStream, 'mic', (meetingBlob, micBlob, mime) => {
-      selectedFile = new File([meetingBlob], `meeting-${Date.now()}.webm`, { type: mime });
-      micFile = micBlob && micBlob.size > 0 ? new File([micBlob], `mic-${Date.now()}.webm`, { type: mime }) : null;
-      fileName.textContent = micFile
-        ? `${selectedFile.name} (+ your mic, both will be transcribed)`
-        : selectedFile.name;
-      transcribeBtn.disabled = false;
-    });
-    startLevels(micTracks, scrTracks);
-    setStatus('status', 'Recording full meeting (tab audio + your mic). Both will be transcribed together.');
+  }, 500);
+});
+
+async function runAutoPipeline(meetingBlob, micBlob, mime) {
+  const meetingFile = new File([meetingBlob], `meeting-${Date.now()}.webm`, { type: mime });
+  const mic = micBlob && micBlob.size > 0 ? new File([micBlob], `mic-${Date.now()}.webm`, { type: mime }) : null;
+
+  // Step 1: Transcribe
+  setStatus('status', '⚡ Step 1/3: Transcribing…', '');
+  const sp1 = el('span', 'spinner');
+  const statusEl = $('status');
+  statusEl.innerHTML = '';
+  statusEl.append(sp1, document.createTextNode('⚡ Step 1/3: Transcribing…'));
+  let transcribeJson;
+  try {
+    const fd = new FormData();
+    fd.append('audio', meetingFile);
+    if (mic) fd.append('mic', mic);
+    const r = await fetch('/api/transcribe', { method: 'POST', body: fd });
+    transcribeJson = await r.json();
+    if (!r.ok) throw new Error(transcribeJson.error || `HTTP ${r.status}`);
   } catch (e) {
-    if (e.name === 'NotAllowedError') setStatus('status', 'Capture cancelled.', '');
-    else setStatus('status', 'Error: ' + e.message, 'err');
+    setStatus('status', '⚡ Transcription failed: ' + e.message, 'err');
+    toast('Auto-pipeline stopped: transcription failed.', 'err');
+    return;
   }
+
+  // Render the transcript (same as the manual transcribe success path)
+  lastResult = { text: transcribeJson.text, record: transcribeJson.record };
+  transcriptEl.textContent = transcribeJson.text || '(empty transcript)';
+  metaEl.textContent = `${meetingFile.name} · ${transcribeJson.model} · 🕐 auto-deletes after 1 week`;
+  outputEl.classList.add('show');
+  refreshSpeakersPanel();
+  chatBox.style.display = 'block';
+  resetChat();
+
+  // Step 2: Speaker separation
+  // Prefer Deepgram voice diarization if configured, else fall back to text-based AI labeling.
+  setStatus('status', '⚡ Step 2/3: Separating speakers…', '');
+  statusEl.innerHTML = '';
+  statusEl.append(el('span', 'spinner'), document.createTextNode('⚡ Step 2/3: Separating speakers…'));
+  let speakerCount = 0;
+  try {
+    const useVoice = (transcribeJson.record && transcribeJson.record.id) ? true : false;
+    // Deepgram is via /api/diarize
+    const dr = await fetch('/api/diarize', { method: 'POST', body: (() => {
+      const fd = new FormData();
+      fd.append('audio', meetingFile);
+      if (mic) fd.append('mic', mic);
+      return fd;
+    })() });
+    const dj = await dr.json();
+    if (dr.ok && dj.text) {
+      transcriptEl.textContent = dj.text;
+      metaEl.textContent = `${meetingFile.name} · ${dj.model} · ${dj.speakerCount} speakers by voice`;
+      speakerCount = dj.speakerCount || 0;
+      toast(`Separated ${speakerCount} speakers by voice.`, 'ok');
+    } else {
+      // Fallback: AI speakers (text-based)
+      const lr = await fetch('/api/speakers', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: transcribeJson.text }),
+      });
+      const lj = await lr.json();
+      if (lr.ok && lj.text) {
+        transcriptEl.textContent = lj.text;
+        metaEl.textContent = `${meetingFile.name} · ${lj.model} · labeled`;
+        toast('Speakers labeled (text-based).', 'ok');
+      } else {
+        toast('Speaker separation skipped.', 'info');
+      }
+    }
+    refreshSpeakersPanel();
+  } catch (e) {
+    toast('Speaker step error: ' + e.message, 'err');
+  }
+
+  // Step 3: Summary
+  setStatus('status', '⚡ Step 3/3: Summarizing…', '');
+  statusEl.innerHTML = '';
+  statusEl.append(el('span', 'spinner'), document.createTextNode('⚡ Step 3/3: Summarizing…'));
+  try {
+    const sr = await fetch('/api/summarize', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: transcriptEl.textContent, template: 'standard' }),
+    });
+    const sj = await sr.json();
+    if (sr.ok) {
+      lastSummary = sj.summary;
+      summaryText.textContent = sj.summary;
+      summaryModel.textContent = `via ${sj.model} · template: standard`;
+      summaryBox.style.display = 'block';
+      toast('⚡ Auto-pipeline complete!', 'ok');
+    } else {
+      toast('Summary failed: ' + (sj.error || sr.status), 'err');
+    }
+  } catch (e) {
+    toast('Summary error: ' + e.message, 'err');
+  }
+  setStatus('status', '⚡ Auto-pipeline complete. Valid only for one week.', 'ok');
+}
+
+autoBtn.addEventListener('click', async () => {
+  showCaptureReminder();
+  autoBtn.disabled = true;
+  setTimeout(async () => {
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let screen;
+      try {
+        screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      } catch (e) {
+        mic.getTracks().forEach((t) => t.stop());
+        throw e;
+      }
+      if (!screen.getAudioTracks().length) {
+        mic.getTracks().forEach((t) => t.stop());
+        screen.getTracks().forEach((t) => t.stop());
+        throw new Error('No tab audio selected — make sure "Share tab audio" is checked in the picker.');
+      }
+      screen.getVideoTracks().forEach((t) => t.stop());
+      const micTracks = mic.getAudioTracks();
+      const scrTracks = screen.getAudioTracks();
+      const meetingStream = new MediaStream(scrTracks);
+      const micStream = new MediaStream(micTracks);
+      setStatus('status', '⚡ Auto-recording started. Stop to trigger Transcribe → Speakers → Summary.');
+      startRecorder(meetingStream, 'meeting', micStream, 'mic', async (meetingBlob, micBlob, mime) => {
+        // Auto-pipeline: transcribe → speakers → summary
+        await runAutoPipeline(meetingBlob, micBlob, mime);
+      });
+      startLevels(micTracks, scrTracks);
+    } catch (e) {
+      if (e.name === 'NotAllowedError') setStatus('status', 'Capture cancelled.', '');
+      else setStatus('status', 'Error: ' + e.message, 'err');
+    } finally {
+      autoBtn.disabled = false;
+    }
+  }, 500);
 });
 
 stopBtn.addEventListener('click', stopRecorder);
@@ -478,7 +859,7 @@ importBtn.addEventListener('click', async () => {
   fd.append('title', importTitle.value);
   importBtn.disabled = true;
   importOutput.classList.remove('show');
-  setStatus('importStatus', 'Importingâ€¦');
+  setStatus('importStatus', 'Importing…');
   try {
     const r = await fetch('/api/import', { method: 'POST', body: fd });
     const j = await r.json();
@@ -513,43 +894,85 @@ function downloadText(text, filename) {
 }
 
 /* ================= LIBRARY ================= */
-async function loadLibrary() {
+let allLibraryItems = [];
+const librarySearch = $('librarySearch');
+const librarySearchMeta = $('librarySearchMeta');
+
+function renderLibraryItem(item) {
+  const card = el('div', 'card');
+  const top = el('div', 'top');
+  const info = el('div');
+  const titleEl = el('div', 'title', item.title || 'Untitled');
+  titleEl.style.cursor = 'pointer';
+  titleEl.title = 'Click to rename';
+  titleEl.addEventListener('click', () => startRename(card, titleEl, item.id));
+  info.append(titleEl);
+  const sub = el('div', 'sub', `${new Date(item.createdAt).toLocaleString()} · ${item.segmentCount || 0} segments`);
+  info.append(sub);
+  top.append(info, el('span', 'badge ' + (item.platform || 'manual'), item.platform || 'manual'));
+  const actions = el('div', 'actions');
+  actions.append(btn('View', () => viewTranscript(item.id)));
+  actions.append(btn('Copy', () => copyItem(item.id)));
+  actions.append(btn('Download', () => downloadItem(item.id)));
+  if (item.hasAudio) {
+    actions.append(btn('🎵 Audio', () => downloadAudio(item.id, item.title || 'audio')));
+  }
+  actions.append(btn('Rename', () => startRename(card, titleEl, item.id)));
+  actions.append(btn('Delete', async () => {
+    await fetch('/api/library/' + item.id, { method: 'DELETE' });
+    toast('Successfully Deleted.', 'ok');
+    loadLibrary();
+  }, 'danger'));
+  card.append(top, actions);
+  return card;
+}
+
+function renderLibrary(items) {
   const list = $('libraryList');
   list.innerHTML = '';
+  if (!items.length) {
+    const empty = el('div', 'empty');
+    empty.textContent = allLibraryItems.length
+      ? `No matches for "${librarySearch.value}".`
+      : 'No transcripts yet. Transcribe an audio file, import one, or sync Zoom/Teams.';
+    list.append(empty);
+    return;
+  }
+  for (const item of items) {
+    list.append(renderLibraryItem(item));
+  }
+}
+
+function applyLibrarySearch() {
+  const q = (librarySearch.value || '').trim().toLowerCase();
+  if (!q) {
+    librarySearchMeta.textContent = allLibraryItems.length ? `${allLibraryItems.length} total` : '';
+    renderLibrary(allLibraryItems);
+    return;
+  }
+  const filtered = allLibraryItems.filter((it) => {
+    const hay = `${it.title || ''}\n${it.text || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+  librarySearchMeta.textContent = `${filtered.length} of ${allLibraryItems.length}`;
+  renderLibrary(filtered);
+}
+
+librarySearch.addEventListener('input', applyLibrarySearch);
+
+async function loadLibrary() {
   setStatus('libStatus', '');
   try {
     const r = await fetch('/api/library');
-    const items = await r.json();
-    if (!items.length) {
-      list.append(el('div', 'empty', 'No transcripts yet. Transcribe an audio file, import one, or sync Zoom/Teams.'));
-      return;
-    }
-    for (const item of items) {
-      const card = el('div', 'card');
-      const top = el('div', 'top');
-      const info = el('div');
-      info.append(el('div', 'title', item.title || 'Untitled'));
-      const sub = el('div', 'sub', `${new Date(item.createdAt).toLocaleString()} Â· ${item.segmentCount || 0} segments`);
-      info.append(sub);
-      top.append(info, el('span', 'badge ' + (item.platform || 'manual'), item.platform || 'manual'));
-      const actions = el('div', 'actions');
-      actions.append(btn('View', () => viewTranscript(item.id)));
-      actions.append(btn('Copy', () => copyItem(item.id)));
-      actions.append(btn('Download', () => downloadItem(item.id)));
-      actions.append(btn('Delete', async () => {
-        await fetch('/api/library/' + item.id, { method: 'DELETE' });
-        loadLibrary();
-      }, 'danger'));
-      card.append(top, actions);
-      list.append(card);
-    }
+    allLibraryItems = await r.json();
+    applyLibrarySearch();
   } catch (e) {
     setStatus('libStatus', 'Error: ' + e.message, 'err');
   }
 }
 
 function btn(label, fn, kind) {
-  const b = el('button', 'ghost small' + (kind === 'danger' ? ' danger' : ''), label);
+  const b = el('button', 'btn ghost small' + (kind === 'danger' ? ' danger' : ''), label);
   b.addEventListener('click', fn);
   return b;
 }
@@ -579,35 +1002,74 @@ async function downloadItem(id) {
   downloadText(j.text || '', (j.title || 'transcript') + '.txt');
 }
 
+async function downloadAudio(id, title) {
+  try {
+    const r = await fetch('/api/library/' + id + '/audio');
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      toast('Audio download failed: ' + (j.error || r.status), 'err');
+      return;
+    }
+    const blob = await r.blob();
+    const cd = r.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename="?([^";]+)"?/);
+    const filename = m ? m[1] : (title + '.audio');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (e) {
+    toast('Audio download failed: ' + e.message, 'err');
+  }
+}
+
+function startRename(card, titleEl, id) {
+  if (titleEl.querySelector('input')) return; // already editing
+  const current = titleEl.textContent;
+  const input = el('input', 'text-input', '');
+  input.value = current;
+  input.style.cssText = 'font-size:14.5px;font-weight:700;padding:4px 8px;width:100%;min-width:0;';
+  titleEl.textContent = '';
+  titleEl.appendChild(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    if (save) {
+      const newTitle = input.value.trim();
+      if (newTitle && newTitle !== current) {
+        try {
+          const r = await fetch('/api/library/' + id, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: newTitle }),
+          });
+          if (r.ok) {
+            const j = await r.json();
+            titleEl.textContent = j.title;
+            toast('Renamed.', 'ok');
+            return;
+          }
+          const j = await r.json().catch(() => ({}));
+          toast('Rename failed: ' + (j.error || r.status), 'err');
+        } catch (e) {
+          toast('Rename failed: ' + e.message, 'err');
+        }
+      }
+    }
+    titleEl.textContent = current;
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
 /* ================= SYNC ================= */
-const ZOOM_STEPS = `1. Create an app at https://marketplace.zoom.us/develop/create
-   Choose "Server-to-Server OAuth".
-2. Add scopes: recording:read, recording:read:admin, user:read.
-3. Copy Account ID, Client ID, Client Secret into .env:
-   ZOOM_ACCOUNT_ID=...
-   ZOOM_CLIENT_ID=...
-   ZOOM_CLIENT_SECRET=...
-4. (Optional webhook) In the Zoom app â†’ Feature â†’ Event Subscriptions,
-   add endpoint http://<your-host>/api/webhooks/zoom with events:
-   recording.completed. Copy the secret into ZOOM_WEBHOOK_SECRET.
-5. Hosts must enable Cloud recording + "Record transcript" in the Zoom
-   meeting settings (paid plan required for cloud recording).`;
-
-const TEAMS_STEPS = `1. Register an app at https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps
-   â†’ New registration (single tenant). Save the Tenant ID and Client ID.
-2. Create a client secret â†’ save it into .env (TEAMS_CLIENT_SECRET).
-3. API permissions â†’ Add: "OnlineMeetingTranscript.Read.All"
-   and "OnlineMeeting.Read.All" (Application type) â†’ Grant admin consent.
-4. Set the user whose meetings to read:
-   TEAMS_USER_ID = the organizer's object ID or UPN (e.g. me@domain.com).
-5. Fill .env:
-   TEAMS_TENANT_ID=...
-   TEAMS_CLIENT_ID=...
-   TEAMS_CLIENT_SECRET=...
-   TEAMS_USER_ID=...
-6. Meeting organizers must enable "Transcription" in each meeting for
-   transcripts to exist (it's per-meeting).`;
-
 async function loadSyncStatus() {
   const [zoom, teams] = await Promise.all([
     fetch('/api/zoom/status').then((r) => r.json()),
@@ -617,13 +1079,58 @@ async function loadSyncStatus() {
   $('zoomPill').className = 'pill ' + (zoom.configured ? 'on' : 'off');
   $('teamsPill').textContent = teams.configured ? 'configured' : 'not configured';
   $('teamsPill').className = 'pill ' + (teams.configured ? 'on' : 'off');
-  const pre = $('setupSteps');
-  pre.textContent = `ZOOM\n${ZOOM_STEPS}\n\nMICROSOFT TEAMS\n${TEAMS_STEPS}`;
+
+  $('setupSteps').innerHTML = `
+    <div class="guide-section">
+      <h3>✅ The simple way (free — no setup needed)</h3>
+      <p>You don't need any API credentials. Enable transcription in the meeting, save the transcript, and import it here:</p>
+      <ol>
+        <li><strong>Zoom:</strong> in the meeting open <em>Live Transcript</em> → <em>View full transcript</em> → save as <code>.vtt</code>.<br>
+            (Host can also download it from zoom.us → Recordings → the meeting.)</li>
+        <li><strong>Teams:</strong> in the meeting open <em>More actions</em> → <em>View meeting transcript</em> → save as <code>.vtt</code>.<br>
+            (The organizer can also download it from the meeting chat afterward.)</li>
+        <li>Open the <strong>Import</strong> tab → drop the file → done. No setup, no keys.</li>
+      </ol>
+    </div>
+    <div class="guide-section">
+      <h3>⚙️ Automatic sync (API — optional, needs credentials)</h3>
+
+      <details>
+        <summary><strong>Zoom API</strong> — requires a <u>paid</u> Zoom plan with cloud recording</summary>
+        <ol>
+          <li>Create an app at <a href="https://marketplace.zoom.us/develop/create" target="_blank" rel="noopener">marketplace.zoom.us</a> → choose <strong>Server-to-Server OAuth</strong>.</li>
+          <li>Add scopes: <code>recording:read</code>, <code>recording:read:admin</code>, <code>user:read</code>.</li>
+          <li>Copy Account ID, Client ID, Client Secret into <code>.env</code>:<br>
+              <code>ZOOM_ACCOUNT_ID=...</code><br>
+              <code>ZOOM_CLIENT_ID=...</code><br>
+              <code>ZOOM_CLIENT_SECRET=...</code></li>
+          <li>(Optional) Webhook: in the app → Feature → Event Subscriptions, add <code>http://&lt;your-host&gt;/api/webhooks/zoom</code> with event <code>recording.completed</code>. Put the secret in <code>ZOOM_WEBHOOK_SECRET</code>.</li>
+          <li>Hosts must enable <em>Cloud recording</em> + <em>Record transcript</em> (paid plan required).</li>
+        </ol>
+      </details>
+
+      <details>
+        <summary><strong>Microsoft Teams API</strong> — requires an M365 tenant + admin consent</summary>
+        <ol>
+          <li>Register an app at <a href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps" target="_blank" rel="noopener">portal.azure.com</a> → <strong>New registration</strong> (single tenant). Save the Tenant ID and Client ID.</li>
+          <li>Create a client secret → put it in <code>TEAMS_CLIENT_SECRET</code>.</li>
+          <li>API permissions → add <code>OnlineMeetingTranscript.Read.All</code> and <code>OnlineMeeting.Read.All</code> (Application type) → <strong>Grant admin consent</strong>.</li>
+          <li>Set the organizer: <code>TEAMS_USER_ID=user@domain.com</code>.</li>
+          <li>Fill <code>.env</code>:<br>
+              <code>TEAMS_TENANT_ID=...</code><br>
+              <code>TEAMS_CLIENT_ID=...</code><br>
+              <code>TEAMS_CLIENT_SECRET=...</code><br>
+              <code>TEAMS_USER_ID=...</code></li>
+          <li>Meeting organizers must enable <em>Transcription</em> in each meeting.</li>
+        </ol>
+      </details>
+    </div>
+  `;
 }
 
 $('zoomSyncBtn').addEventListener('click', async () => {
   $('zoomSyncBtn').disabled = true;
-  setStatus('zoomStatus', 'Syncingâ€¦');
+  setStatus('zoomStatus', 'Syncing…');
   try {
     const r = await fetch('/api/zoom/sync?days=7');
     const j = await r.json();
@@ -640,7 +1147,7 @@ $('zoomSyncBtn').addEventListener('click', async () => {
 
 $('teamsSyncBtn').addEventListener('click', async () => {
   $('teamsSyncBtn').disabled = true;
-  setStatus('teamsStatus', 'Syncingâ€¦');
+  setStatus('teamsStatus', 'Syncing…');
   try {
     const r = await fetch('/api/teams/sync');
     const j = await r.json();
@@ -654,3 +1161,5 @@ $('teamsSyncBtn').addEventListener('click', async () => {
     $('teamsSyncBtn').disabled = false;
   }
 });
+
+

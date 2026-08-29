@@ -4,37 +4,45 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Meeting Transcriber — AI Audio to Text</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..700,0..100&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0b0e14;
-      --bg-2: #0f1420;
-      --surface: rgba(255,255,255,.04);
-      --surface-2: rgba(255,255,255,.07);
-      --border: rgba(255,255,255,.08);
-      --border-strong: rgba(255,255,255,.14);
-      --text: #e7e9ee;
-      --muted: #9aa3b5;
-      --muted-2: #6b7488;
-      --accent: #6366f1;
-      --accent-2: #8b5cf6;
-      --accent-3: #22d3ee;
+      --bg: #181513;
+      --bg-2: #1c1917;
+      --surface: #25211d;
+      --surface-2: #2e2a25;
+      --border: #3a3530;
+      --border-strong: #4a4239;
+      --text: #f0ebe2;
+      --text-2: #d3cec6;
+      --muted: #a39e96;
+      --muted-2: #7a756e;
+      --accent: #c8633a;
+      --accent-2: #a8522b;
+      --accent-soft: #6b3a22;
+      --ink: #14110f;
       --ok: #34d399;
       --err: #f87171;
       --warn: #fbbf24;
-      --grad: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #22d3ee 100%);
+      --grad: linear-gradient(135deg, #c8633a 0%, #a8522b 50%, #8b4520 100%);
       --radius: 14px;
       --shadow: 0 8px 30px rgba(0,0,0,.35);
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; }
     body {
-      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
-      background: radial-gradient(1200px 800px at 80% -10%, rgba(99,102,241,.12), transparent 60%),
-                  radial-gradient(900px 600px at -10% 20%, rgba(34,211,238,.07), transparent 55%),
-                  var(--bg);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.94  0 0 0 0 0.91  0 0 0 0 0.86  0 0 0 0.06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+        radial-gradient(1200px 800px at 88% -6%, rgba(200,99,58,.13), transparent 62%),
+        radial-gradient(900px 600px at -6% 28%, rgba(200,99,58,.06), transparent 58%);
       color: var(--text);
       min-height: 100vh;
-      line-height: 1.5;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
     }
     .app { display: flex; min-height: 100vh; }
 
@@ -48,15 +56,17 @@
       position: sticky; top: 0; height: 100vh;
       backdrop-filter: blur(10px);
     }
-    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 4px 10px 20px; }
     .brand .logo {
-      width: 38px; height: 38px; border-radius: 11px;
-      background: var(--grad);
-      display: grid; place-items: center; font-size: 19px;
-      box-shadow: 0 4px 14px rgba(99,102,241,.4);
+      width: 36px; height: 36px; border-radius: 9px;
+      background: var(--accent);
+      display: grid; place-items: center; color: var(--ink);
+      font-family: 'Fraunces', Georgia, serif; font-weight: 600; font-size: 21px; font-style: italic;
+      letter-spacing: -.5px;
+      box-shadow: inset 0 -2px 0 rgba(0,0,0,.18), 0 4px 14px rgba(200,99,58,.22);
     }
-    .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
-    .brand .sub { font-size: 10.5px; color: var(--muted-2); letter-spacing: .5px; text-transform: uppercase; }
+    .brand .name { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 18px; letter-spacing: -.2px; color: var(--text); }
+    .brand .sub { font-size: 10.5px; color: var(--muted-2); letter-spacing: .5px; text-transform: uppercase; font-family: 'Inter'; }
 
     .nav-label { font-size: 10.5px; color: var(--muted-2); letter-spacing: .8px; text-transform: uppercase; padding: 12px 12px 6px; }
     #tabs { display: flex; flex-direction: column; gap: 4px; }
@@ -82,7 +92,8 @@
     .main { flex: 1; padding: 30px 34px 80px; min-width: 0; }
     .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 26px; gap: 12px; flex-wrap: wrap; }
     .topbar h1 { font-size: 22px; margin: 0; font-weight: 700; }
-    .topbar h1 span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .topbar h1 { font-family: 'Fraunces', Georgia, serif; }
+    .topbar h1 em { font-style: italic; color: var(--accent); font-variation-settings: "opsz" 48, "SOFT" 80; }
     .topbar .model { font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); padding: 7px 12px; border-radius: 20px; }
 
     .tab { display: none; animation: fade .25s ease; }
@@ -90,7 +101,7 @@
     @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
     /* ================= CARDS ================= */
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; backdrop-filter: blur(8px); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; box-shadow: 0 1px 0 rgba(255,255,255,.02) inset, 0 8px 24px -8px rgba(0,0,0,.4); }
     .card-title { font-size: 16px; font-weight: 700; margin: 0 0 4px; }
     .card-sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
 
@@ -100,7 +111,7 @@
       padding: 44px 24px; text-align: center; cursor: pointer;
       transition: all .2s; background: var(--surface);
     }
-    .dropzone:hover, .dropzone.drag { border-color: var(--accent-3); background: rgba(99,102,241,.06); box-shadow: 0 0 0 4px rgba(99,102,241,.12); }
+    .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: rgba(200,99,58,.06); box-shadow: 0 0 0 4px rgba(200,99,58,.12); }
     .dropzone .icon { font-size: 38px; margin-bottom: 8px; }
     .dropzone p { margin: 8px 0 4px; font-weight: 600; }
     .dropzone small { color: var(--muted-2); }
@@ -112,13 +123,13 @@
       background: var(--grad); color: #fff; border: none; border-radius: 10px;
       padding: 11px 18px; font-size: 14px; font-weight: 700; cursor: pointer;
       transition: transform .1s, opacity .15s, box-shadow .15s;
-      box-shadow: 0 4px 14px rgba(99,102,241,.3); font-family: inherit;
+      box-shadow: 0 4px 14px rgba(200,99,58,.3); font-family: inherit;
     }
-    .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(99,102,241,.4); }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(200,99,58,.4); }
     .btn:active { transform: translateY(0); }
     .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
     .btn.ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); box-shadow: none; }
-    .btn.ghost:hover { border-color: var(--accent); background: rgba(99,102,241,.12); }
+    .btn.ghost:hover { border-color: var(--accent); background: rgba(200,99,58,.12); }
     .btn.danger { background: linear-gradient(135deg,#ef4444,#dc2626); box-shadow: 0 4px 14px rgba(239,68,68,.25); }
     .btn.rec { background: linear-gradient(135deg,#f43f5e,#e11d48); box-shadow: 0 4px 14px rgba(244,63,94,.3); }
     .btn.rec.recording { animation: pulse 1.2s infinite; }
@@ -140,13 +151,13 @@
     .status.ok { color: var(--ok); }
     .spinner {
       display: inline-block; width: 15px; height: 15px; flex-shrink: 0;
-      border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent-3);
+      border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent);
       border-radius: 50%; animation: spin .7s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
     /* ================= OUTPUT ================= */
-    .output { display: none; margin-top: 24px; }
+    .output { display: none; margin-top: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: 0 8px 24px -8px rgba(0,0,0,.35); }
     .output.show { display: block; }
     .output-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
     .output-head h2 { font-size: 16px; margin: 0; }
@@ -157,10 +168,38 @@
       padding: 18px; min-height: 180px; max-height: 480px; overflow: auto;
       white-space: pre-wrap; line-height: 1.7; font-size: 14.5px;
     }
-    .summary-box { margin-bottom: 18px; border: 1px solid rgba(99,102,241,.5); background: rgba(99,102,241,.07); border-radius: 12px; padding: 16px; }
+    .summary-box { margin-bottom: 18px; border: 1px solid rgba(200,99,58,.5); background: rgba(200,99,58,.07); border-radius: 12px; padding: 16px; }
     .summary-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
     .summary-head h2 { font-size: 15px; margin: 0; }
     #summaryText { white-space: pre-wrap; line-height: 1.65; font-size: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--border); border-radius: 8px; padding: 14px; max-height: 380px; overflow: auto; }
+    /* Chat Q&A */
+    .chat-box { margin-top: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: 0 8px 24px -8px rgba(0,0,0,.35); }
+    .chat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .chat-head h2 { font-size: 15px; margin: 0; }
+    .chat-msgs { max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
+    .chat-empty { color: var(--muted-2); text-align: center; padding: 20px 12px; font-size: 13px; font-style: italic; }
+    .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
+    .msg.user { align-self: flex-end; background: var(--grad); color: #fff; border-bottom-right-radius: 4px; }
+    .msg.assistant { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 4px; }
+    .msg.thinking { color: var(--muted-2); font-style: italic; }
+    .chat-form { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
+    .chat-form .text-input { flex: 1; min-width: 0; padding: 10px 14px; }
+    /* Speakers & Stats */
+    .speakers-box, .stats-box { margin-top: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+    .speakers-head, .stats-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .speakers-head h2, .stats-head h2 { font-size: 15px; margin: 0; }
+    .speakers-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+    .speaker-row { display: flex; align-items: center; gap: 8px; }
+    .speaker-row .old { color: var(--muted); font-size: 12px; font-family: monospace; min-width: 70px; }
+    .speaker-row .arrow { color: var(--muted-2); }
+    .speaker-row input { flex: 1; min-width: 0; }
+    .stat-row { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+    .stat-name { font-weight: 600; min-width: 120px; }
+    .stat-bar { flex: 1; height: 18px; background: var(--surface-2); border-radius: 6px; overflow: hidden; position: relative; }
+    .stat-bar .fill { height: 100%; background: var(--grad); border-radius: 6px; }
+    .stat-pct { color: var(--muted); font-size: 12px; min-width: 80px; text-align: right; }
+    .stat-words { color: var(--muted-2); font-size: 12px; min-width: 70px; text-align: right; }
+    .stats-meta { color: var(--muted); font-size: 12px; margin-top: 8px; }
 
     /* ================= SELECT / INPUT ================= */
     .select-row { display: flex; gap: 12px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
@@ -219,13 +258,25 @@
       .main { padding: 22px 16px 60px; }
       .sync-grid { grid-template-columns: 1fr; }
     }
+    /* ================= SETUP GUIDE ================= */
+    .guide-section { margin-bottom: 20px; }
+    .guide-section h3 { font-size: 15px; margin: 0 0 6px; }
+    .guide-section p { color: var(--muted); font-size: 13px; margin: 0 0 10px; line-height: 1.5; }
+    .guide-section ol { margin: 0; padding-left: 20px; }
+    .guide-section li { color: var(--text); font-size: 13px; margin-bottom: 6px; line-height: 1.5; }
+    .guide-section code { background: rgba(0,0,0,.3); padding: 2px 6px; border-radius: 4px; font-size: 12px; color: #e0e4ee; }
+    details { margin-bottom: 0; }
+    details summary { cursor: pointer; padding: 8px 0; font-size: 14px; color: var(--accent); }
+    details summary:hover { opacity: .8; }
+    details[open] { margin-bottom: 12px; }
+    .guide-section a { color: var(--accent); }
   </style>
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
-        <div class="logo">🎙️</div>
+        <div class="logo">R</div>
         <div>
           <div class="name">Transcriber</div>
           <div class="sub">Meeting AI</div>
@@ -243,7 +294,7 @@
 
     <main class="main">
       <div class="topbar">
-        <h1>Meeting <span>Transcriber</span></h1>
+        <h1>Meeting <em>Transcriber</em></h1>
         <div class="model" id="modelTag">status: loading…</div>
       </div>
 
@@ -255,13 +306,14 @@
           <div class="dropzone" id="dropzone">
             <div class="icon">🎙️</div>
             <p>Drop an audio file here, or click to browse</p>
-            <small>mp3 · wav · m4a · ogg · flac · webm · aac (max 25MB)</small>
+            <small>mp3 · wav · m4a · ogg · flac · webm · aac (no hard size cap)</small>
             <input type="file" id="fileInput" accept="audio/*,.mp4" />
           </div>
           <div class="controls">
             <button id="recordBtn" class="btn ghost">● Record mic</button>
             <button id="captureTabBtn" class="btn ghost">🎬 Capture meeting tab</button>
             <button id="fullRecBtn" class="btn ghost">🎙️+🎬 Record full meeting</button>
+            <button id="autoBtn" class="btn">⚡ Auto: Record & Summarize</button>
             <button id="stopBtn" class="btn rec" disabled>■ Stop</button>
             <button id="transcribeBtn" class="btn" disabled>Transcribe audio</button>
             <span class="file-note" id="fileName"></span>
@@ -282,6 +334,7 @@
               <button class="btn ghost sm" id="summaryBtn">✨ Summary</button>
               <button class="btn ghost sm" id="diarizeBtn">🎙️ Voice speakers</button>
               <button class="btn ghost sm" id="labelBtn">AI speakers</button>
+              <button class="btn ghost sm" id="statsBtn">📊 Stats</button>
               <button class="btn ghost sm" id="copyBtn">Copy</button>
               <button class="btn ghost sm" id="downloadBtn">Download</button>
               <button class="btn ghost sm" id="saveBtn">Save</button>
@@ -291,6 +344,14 @@
             <div class="summary-head">
               <h2>✨ Summary <span class="meta" id="summaryModel"></span></h2>
               <div class="row">
+                <label for="summaryTemplate" class="meta" style="font-size:12px;">Template:</label>
+                <select id="summaryTemplate" style="padding:4px 8px;font-size:12px;background:var(--surface-2);color:var(--text);border:1px solid var(--border-strong);border-radius:6px;">
+                  <option value="standard">Standard</option>
+                  <option value="standup">Standup</option>
+                  <option value="sales call">Sales call</option>
+                  <option value="1-on-1">1-on-1</option>
+                  <option value="lecture">Lecture</option>
+                </select>
                 <button class="btn ghost sm" id="summaryCopyBtn">Copy</button>
                 <button class="btn ghost sm" id="summaryDownloadBtn">.md</button>
                 <button class="btn ghost sm" id="summaryHideBtn">Hide</button>
@@ -299,6 +360,40 @@
             <div id="summaryText"></div>
           </div>
           <div id="transcript"></div>
+        </div>
+
+        <div class="chat-box" id="chatBox" style="display:none;">
+          <div class="chat-head">
+            <h2>💬 Ask AI about this meeting</h2>
+            <button class="btn ghost sm" id="chatClearBtn">Clear</button>
+          </div>
+          <div class="chat-msgs" id="chatMsgs">
+            <div class="chat-empty">Ask anything — e.g. "What were the action items?", "What did Jake say about the launch?", "Summarize the disagreement in 2 lines."</div>
+          </div>
+          <form class="chat-form" id="chatForm">
+            <input class="text-input" id="chatInput" placeholder="Ask a question about this meeting…" autocomplete="off" required />
+            <button type="submit" class="btn" id="chatSendBtn">Ask</button>
+          </form>
+        </div>
+
+        <div class="speakers-box" id="speakersBox" style="display:none;">
+          <div class="speakers-head">
+            <h2>🗣️ Rename speakers</h2>
+            <div class="row">
+              <button class="btn ghost sm" id="speakersApplyBtn">Apply</button>
+              <button class="btn ghost sm" id="speakersHideBtn">Hide</button>
+            </div>
+          </div>
+          <p class="card-sub" style="margin-top:0;margin-bottom:12px;">Type real names to replace "Speaker 1", "Speaker 2", etc. throughout the transcript.</p>
+          <div class="speakers-list" id="speakersList"></div>
+        </div>
+
+        <div class="stats-box" id="statsBox" style="display:none;">
+          <div class="stats-head">
+            <h2>📊 Speaker stats</h2>
+            <button class="btn ghost sm" id="statsHideBtn">Hide</button>
+          </div>
+          <div id="statsContent"></div>
         </div>
       </section>
 
@@ -339,6 +434,12 @@
 
       <!-- ============ LIBRARY ============ -->
       <section class="tab" id="tab-library">
+        <div class="card" style="margin-bottom:18px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <input class="text-input" id="librarySearch" placeholder="🔍 Search transcripts by title or content…" style="flex:1;min-width:220px;" />
+            <span class="meta" id="librarySearchMeta" style="color:var(--muted);font-size:12px;"></span>
+          </div>
+        </div>
         <div class="status" id="libStatus"></div>
         <div class="grid" id="libraryList"></div>
       </section>
@@ -360,8 +461,8 @@
           </div>
         </div>
         <div class="card" style="margin-top:16px;">
-          <h2 class="card-title">Setup steps</h2>
-          <pre class="steps" id="setupSteps"></pre>
+          <h2 class="card-title">Setup guide</h2>
+          <div id="setupSteps"></div>
         </div>
       </section>
     </main>

@@ -13,17 +13,19 @@ const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.GROQ_API_KEY || '';
 const MODEL = process.env.GROQ_MODEL || 'whisper-large-v3-turbo';
 const TEXT_MODEL = process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b';
-const OR_KEY = process.env.OPENROUTER_API_KEY || '';
-const SUMMARY_MODEL = process.env.OPENROUTER_SUMMARY_MODEL || 'openrouter/free';
+const POOL_KEY = process.env.POOLSIDE_API_KEY || '';
+const POOL_BASE = (process.env.POOLSIDE_BASE_URL || 'https://inference.poolside.ai/v1').replace(/\/+$/, '');
+const POOL_MODEL = process.env.POOLSIDE_MODEL || 'poolside/laguna-xs-2.1';
 const DG_KEY = process.env.DEEPGRAM_API_KEY || '';
 const DG_MODEL = process.env.DEEPGRAM_MODEL || 'nova-3';
-const MAX_MB = Number(process.env.MAX_UPLOAD_MB) || 25;
+const MAX_MB = Number(process.env.MAX_UPLOAD_MB) || 200;
+const RETENTION_DAYS = Number(process.env.RETENTION_DAYS) || 7;
 
 const keyIsSet = () =>
   API_KEY.startsWith('gsk_') && !API_KEY.includes('YOUR_KEY_HERE');
 
-const orKeyIsSet = () =>
-  OR_KEY.startsWith('sk-or-') && !OR_KEY.includes('YOUR_KEY_HERE');
+const poolKeyIsSet = () =>
+  POOL_KEY.startsWith('sky_') && POOL_KEY.length > 20;
 
 const dgKeyIsSet = () =>
   DG_KEY.length > 20 && !DG_KEY.includes('YOUR_KEY');
@@ -34,12 +36,23 @@ const AUDIO_MIME = {
   mp4: 'audio/mp4',
 };
 
-app.use(express.static(path.join(__dirname, 'public')));
+// App is served at /app; landing page is served at /.
+app.use('/app', express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, filePath) => {
+    if (/\.(js|mjs|css|html|json|svg)$/.test(filePath)) {
+      res.setHeader('Content-Type', res.getHeader('Content-Type') + '; charset=utf-8');
+    }
+  },
+}));
+
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'landing.html'));
+});
 app.use(express.json({ limit: '25mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_MB * 1024 * 1024 },
+  limits: { fileSize: 2 * 1024 * 1024 * 1024 },
 });
 
 const AUDIO_FORMATS = {
@@ -51,6 +64,16 @@ const AUDIO_FORMATS = {
 function getFormat(filename) {
   const ext = (filename || '').split('.').pop().toLowerCase();
   return AUDIO_FORMATS[ext] || 'wav';
+}
+
+const MIME_TO_EXT = {
+  'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
+  'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'mp4', 'audio/x-m4a': 'm4a',
+  'audio/m4a': 'm4a', 'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/opus': 'opus',
+};
+function audioExtFromMime(mime) {
+  if (!mime) return 'audio';
+  return MIME_TO_EXT[mime.toLowerCase()] || (mime.split('/')[1] || 'audio').replace(/[^a-z0-9]/gi, '');
 }
 
 function savedRecord(rec, text, withTimestamps) {
@@ -70,8 +93,8 @@ app.get('/api/health', (req, res) => {
     ok: true,
     model: MODEL,
     keySet: keyIsSet(),
-    orKeySet: orKeyIsSet(),
-    summaryModel: SUMMARY_MODEL,
+    orKeySet: poolKeyIsSet(),
+    summaryModel: POOL_MODEL,
     dgKeySet: dgKeyIsSet(),
     zoom: zoom.keySet(),
     teams: teams.keySet(),
@@ -127,6 +150,8 @@ app.post('/api/transcribe', upload.fields([{ name: 'audio', maxCount: 1 }, { nam
         platform: 'audio',
         segments: meeting.segments.length ? meeting.segments : [{ start: null, end: null, speaker: null, text: meeting.text }],
         format: 'groq',
+        audio: audioFile.buffer,
+        audioMime: audioFile.mimetype || 'audio/webm',
       });
       const text = parser.segmentsToText(record.segments, false);
       return res.json({ text, record: savedRecord(record, text), model: MODEL });
@@ -143,11 +168,28 @@ app.post('/api/transcribe', upload.fields([{ name: 'audio', maxCount: 1 }, { nam
       platform: 'audio',
       segments: merged.length ? merged : [{ start: null, end: null, speaker: null, text: meeting.text }],
       format: 'groq',
+      audio: audioFile.buffer,
+      audioMime: audioFile.mimetype || 'audio/webm',
     });
     res.json({ text: mergedText, record: savedRecord(record, mergedText), model: MODEL });
   } catch (err) {
     console.error('Transcribe error:', err.message);
     res.status(err.status || 500).json({ error: err.status ? err.message : `Server error: ${err.message}` });
+  }
+});
+
+/* ---------- Live transcript chunk (no persistence) ---------- */
+app.post('/api/transcribe-chunk', upload.single('audio'), async (req, res) => {
+  try {
+    if (!keyIsSet()) {
+      return res.status(500).json({ error: 'GROQ_API_KEY is not set. Edit .env.' });
+    }
+    if (!req.file) return res.status(400).json({ error: 'No audio chunk provided.' });
+    const result = await transcribeWithGroq(req.file.buffer, req.file.originalname || 'chunk.webm');
+    res.json({ segments: result.segments, text: result.text });
+  } catch (err) {
+    console.error('Chunk error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Server error' });
   }
 });
 
@@ -184,49 +226,175 @@ app.post('/api/speakers', async (req, res) => {
   }
 });
 
-/* ---------- AI summary (OpenRouter free text model) ---------- */
+/* ---------- AI summary (Poolside) ---------- */
 app.post('/api/summarize', async (req, res) => {
   try {
-    if (!orKeyIsSet()) {
+    if (!poolKeyIsSet()) {
       return res.status(500).json({
-        error: 'OPENROUTER_API_KEY is not set. Edit .env and add your key from https://openrouter.ai/settings/keys',
+        error: 'POOLSIDE_API_KEY is not set. Edit .env and add your key.',
       });
     }
     const text = (req.body?.text || '').trim();
     if (!text) return res.status(400).json({ error: 'No transcript text provided.' });
     if (text.length > 40000) return res.status(400).json({ error: 'Transcript too long for summary (max ~40k chars).' });
 
+    const template = (req.body?.template || 'standard').toString().toLowerCase();
+    const TEMPLATES = {
+      standard:
+        `Summarize the meeting transcript below into clean, well-formatted Markdown with these exact sections:\n\n` +
+        `## Overview\n2-3 sentences capturing the meeting's purpose and outcome.\n\n` +
+        `## Key Points\n- Bullet list of the main discussion points.\n\n` +
+        `## Decisions\n- Bullet list of decisions made (or "None recorded" if none).\n\n` +
+        `## Action Items\n- Bullet list, each starting with the owner if known (e.g., "Jake: prepare slides by Friday"), otherwise "Unassigned:".\n\n` +
+        `## Open Questions\n- Bullet list of open questions (or "None" if none).\n\n` +
+        `Use the exact section headings. Keep it concise (under ~300 words). Do not invent facts not in the transcript.`,
+      standup:
+        `Summarize this standup meeting transcript into clean, well-formatted Markdown with these exact sections:\n\n` +
+        `## Date & Attendees\nList the date (if mentioned) and the people who spoke.\n\n` +
+        `## Yesterday (Done)\n- What each person said they completed.\n\n` +
+        `## Today (Planned)\n- What each person committed to working on.\n\n` +
+        `## Blockers\n- Anything preventing progress, with owner if mentioned.\n\n` +
+        `## Decisions & Notes\n- Any decisions made or noteworthy items.\n\n` +
+        `Group bullets by speaker. Keep it under ~300 words. Do not invent facts.`,
+      'sales call':
+        `Summarize this sales call transcript into clean, well-formatted Markdown with these exact sections:\n\n` +
+        `## Attendees & Company\nWho was on the call, if mentioned.\n\n` +
+        `## Customer Pain Points\n- The problems or needs the customer described.\n\n` +
+        `## Objections Raised\n- Any pushback, concerns, or blockers from the customer.\n\n` +
+        `## What We Pitched / Proposed\n- The solution, features, or pricing discussed.\n\n` +
+        `## Next Steps & Follow-ups\n- Concrete actions with owners and dates if mentioned.\n\n` +
+        `Keep it under ~300 words. Do not invent facts.`,
+      '1-on-1':
+        `Summarize this 1-on-1 meeting transcript into clean, well-formatted Markdown with these exact sections:\n\n` +
+        `## Wins & Progress\n- Recent accomplishments discussed.\n\n` +
+        `## Challenges & Frustrations\n- Current blockers or concerns.\n\n` +
+        `## Feedback Given\n- Constructive feedback exchanged.\n\n` +
+        `## Action Items\n- Concrete next steps with owners.\n\n` +
+        `## Personal / Career\n- Anything about growth, learning, or well-being if mentioned.\n\n` +
+        `Keep it under ~300 words. Do not invent facts.`,
+      lecture:
+        `Summarize this lecture / class transcript into clean, well-formatted Markdown with these exact sections:\n\n` +
+        `## Topic & Summary\n2-3 sentences: what was the lecture about?\n\n` +
+        `## Key Concepts\n- The main ideas, definitions, or theories presented.\n\n` +
+        `## Examples & Explanations\n- Concrete examples, analogies, or demonstrations mentioned.\n\n` +
+        `## Questions Raised\n- Any questions the audience or speaker asked.\n\n` +
+        `## Further Reading / Resources\n- Anything mentioned as recommended reading, references, or next steps.\n\n` +
+        `Keep it under ~400 words. Do not invent facts.`,
+    };
+    const templateInstruction = TEMPLATES[template] || TEMPLATES.standard;
     const prompt =
-      `You are a professional meeting summarizer. Summarize the meeting transcript below into clean, well-formatted Markdown with these exact sections:\n\n` +
-      `## Overview\n2-3 sentences capturing the meeting's purpose and outcome.\n\n` +
-      `## Key Points\n- Bullet list of the main discussion points.\n\n` +
-      `## Decisions\n- Bullet list of decisions made (or "None recorded" if none).\n\n` +
-      `## Action Items\n- Bullet list, each starting with the owner if known (e.g., "Jake: prepare slides by Friday"), otherwise "Unassigned:".\n\n` +
-      `## Open Questions\n- Bullet list of open questions (or "None" if none).\n\n` +
-      `Use the exact section headings. Keep it concise (under ~300 words). Do not invent facts not in the transcript.\n\n` +
+      `You are a professional meeting summarizer.\n\n` +
+      templateInstruction + `\n\n` +
       `Transcript:\n${text}`;
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const poolController = new AbortController();
+    const poolTimeout = setTimeout(() => poolController.abort(), 60000);
+    const response = await fetch(`${POOL_BASE}/chat/completions`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${OR_KEY}`,
+        Authorization: `Bearer ${POOL_KEY}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'http://localhost:3000',
-        'X-Title': 'Meeting Transcriber',
       },
-      body: JSON.stringify({ model: SUMMARY_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.3 }),
-    });
+      body: JSON.stringify({ model: POOL_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.3 }),
+      signal: poolController.signal,
+    }).finally(() => clearTimeout(poolTimeout));
     const json = await response.json();
     if (!response.ok) {
-      const msg = json.error?.message || json.error?.code || `OpenRouter returned ${response.status}`;
+      const msg = json.error?.message || json.error?.code || `Poolside returned ${response.status}`;
       return res.status(response.status).json({ error: String(msg) });
     }
     res.json({
       summary: (json.choices?.[0]?.message?.content || '').trim(),
-      model: json.model || SUMMARY_MODEL,
+      model: json.model || POOL_MODEL,
     });
   } catch (err) {
     console.error('Summary error:', err.message);
+    res.status(500).json({ error: `Server error: ${err.message}` });
+  }
+});
+
+/* ---------- Chat Q&A about a transcript (Poolside) ---------- */
+app.post('/api/ask', async (req, res) => {
+  try {
+    if (!poolKeyIsSet()) {
+      return res.status(500).json({
+        error: 'POOLSIDE_API_KEY is not set. Edit .env and add your key.',
+      });
+    }
+    const text = (req.body?.text || '').trim();
+    const question = (req.body?.question || '').trim();
+    if (!text) return res.status(400).json({ error: 'No transcript text provided.' });
+    if (!question) return res.status(400).json({ error: 'No question provided.' });
+    if (question.length > 1000) return res.status(400).json({ error: 'Question too long (max 1000 chars).' });
+
+    // Use the last ~10k chars of the transcript (most likely to contain the answer)
+    const truncated = text.length > 10000 ? text.slice(-10000) : text;
+
+    // Poolside's free models are coding-tuned, so we must put the transcript
+    // IN the user message (not just a system message) and make the instruction
+    // impossible to ignore, otherwise the model treats it as generic chat.
+    const userMessage =
+      `You are a knowledgeable, friendly meeting assistant. The user just asked a QUESTION about a meeting. Read the MEETING TRANSCRIPT below and respond in a natural, conversational way. Follow these rules IN ORDER:\n\n` +
+      `1. DIRECT ANSWER — search the transcript for content that directly answers the question. If found, write 2-4 sentences that:\n` +
+      `   - Quote or paraphrase the relevant part.\n` +
+      `   - Include the speaker and any useful context (e.g., "Sarah said that...").\n` +
+      `   - Add a brief interpretation only if the transcript supports it.\n` +
+      `   - End with ONE short follow-up question on its own line that invites the user to dig deeper (e.g., "Want me to pull out the action items around this?", "Want to know who else weighed in?", "Should I summarize this whole discussion?"). Phrase it naturally, not like a menu.\n\n` +
+      `2. RELATED ANSWER — if you do NOT find a direct answer, look for content that is semantically RELATED (similar topic, keywords, people, themes). Reply using EXACTLY this format (one short paragraph, plain text, then a follow-up):\n` +
+      `   "Based on the transcript, I couldn't find anyone talking about [the question topic] directly, but I did find [the related content, quoted or paraphrased from the transcript]."\n` +
+      `   Then end with ONE follow-up question on its own line that ties to the related content you found (e.g., "Want me to explain that part in more detail?" or "Should I list everything mentioned about [related topic]?").\n\n` +
+      `3. NOTHING RELATED — if the transcript has nothing related at all, reply with EXACTLY two short lines:\n` +
+      `   "Not mentioned in the transcript."\n` +
+      `   "This transcript mainly covers: [one-sentence summary of the transcript's actual topics from what you read]. Want me to answer something from those instead?"\n\n` +
+      `Global rules:\n` +
+      `- Use ONLY facts from the transcript. Never use outside knowledge.\n` +
+      `- Never invent names, numbers, or quotes that aren't in the transcript.\n` +
+      `- No markdown, no bullet points, no headers — natural prose, like a helpful colleague.\n` +
+      `- Keep the follow-up question to one sentence. Don't repeat the user's question back at them.\n\n` +
+      `=== MEETING TRANSCRIPT (BEGIN) ===\n${truncated}\n=== MEETING TRANSCRIPT (END) ===\n\n` +
+      `QUESTION: ${question}`;
+
+    const messages = [
+      {
+        role: 'system',
+        content: "You are a friendly meeting assistant. Give a conversational 2-4 sentence answer grounded in the transcript, with speaker and context. End with one short natural follow-up question. If the answer is in the transcript, quote/paraphrase it. If not directly there but related content exists, use the \"couldn't find directly, but I did find...\" framing. If nothing related, say \"Not mentioned in the transcript.\" and suggest what the transcript is actually about.",
+      },
+      { role: 'user', content: userMessage },
+    ];
+    if (Array.isArray(req.body?.history)) {
+      req.body.history.slice(-6).forEach((m) => {
+        if (m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') {
+          messages.push({ role: m.role, content: m.content.slice(0, 2000) });
+        }
+      });
+    }
+    messages.push({
+      role: 'user',
+      content: `Reminder: follow the same three rules (direct → related with framing → not mentioned + suggest topic). The transcript was provided earlier in this conversation. Keep it conversational (2-4 sentences) and end with ONE short follow-up question. No markdown.\n\nQUESTION: ${question}`,
+    });
+
+    const poolController = new AbortController();
+    const poolTimeout = setTimeout(() => poolController.abort(), 60000);
+    const response = await fetch(`${POOL_BASE}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${POOL_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model: POOL_MODEL, messages, temperature: 0.2 }),
+      signal: poolController.signal,
+    }).finally(() => clearTimeout(poolTimeout));
+    const json = await response.json();
+    if (!response.ok) {
+      const msg = json.error?.message || json.error?.code || `Poolside returned ${response.status}`;
+      return res.status(response.status).json({ error: String(msg) });
+    }
+    res.json({
+      answer: (json.choices?.[0]?.message?.content || '').trim(),
+      model: json.model || POOL_MODEL,
+    });
+  } catch (err) {
+    console.error('Ask error:', err.message);
     res.status(500).json({ error: `Server error: ${err.message}` });
   }
 });
@@ -333,6 +501,62 @@ app.get('/api/library/:id', async (req, res) => {
 app.delete('/api/library/:id', async (req, res) => {
   await store.remove(req.params.id);
   res.json({ ok: true });
+});
+
+app.patch('/api/library/:id', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const fields = {};
+    if (typeof body.title === 'string') {
+      const title = body.title.trim();
+      if (!title) return res.status(400).json({ error: 'Title is required.' });
+      if (title.length > 200) return res.status(400).json({ error: 'Title too long (max 200 chars).' });
+      fields.title = title;
+    }
+    if (body.speakerMap && typeof body.speakerMap === 'object') {
+      const rec = await store.get(req.params.id);
+      if (!rec) return res.status(404).json({ error: 'Transcript not found.' });
+      const map = body.speakerMap;
+      const segments = (rec.segments || []).map((s) => {
+        if (s && s.speaker && map[s.speaker]) {
+          return { ...s, speaker: String(map[s.speaker]).slice(0, 100) };
+        }
+        return s;
+      });
+      fields.segments = segments;
+    }
+    if (!Object.keys(fields).length) {
+      return res.status(400).json({ error: 'No updatable fields provided.' });
+    }
+    const updated = await store.update(req.params.id, fields);
+    if (!updated) return res.status(404).json({ error: 'Transcript not found.' });
+    res.json({
+      id: updated.id,
+      title: updated.title,
+      segments: updated.segments,
+    });
+  } catch (err) {
+    console.error('Update error:', err.message);
+    res.status(500).json({ error: `Server error: ${err.message}` });
+  }
+});
+
+app.get('/api/library/:id/audio', async (req, res) => {
+  try {
+    const rec = await store.get(req.params.id);
+    if (!rec) return res.status(404).json({ error: 'Transcript not found.' });
+    const audio = await store.getAudio(req.params.id);
+    if (!audio || !audio.buffer) return res.status(404).json({ error: 'No audio stored for this transcript.' });
+    const title = (rec.title || 'audio').replace(/[^\w. -]/g, '_');
+    const ext = audioExtFromMime(audio.mime);
+    res.setHeader('Content-Type', audio.mime || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${title}.${ext}"`);
+    res.setHeader('Content-Length', audio.buffer.length);
+    res.send(audio.buffer);
+  } catch (err) {
+    console.error('Audio download error:', err.message);
+    res.status(500).json({ error: `Server error: ${err.message}` });
+  }
 });
 
 /* ---------- Zoom sync ---------- */
@@ -500,10 +724,24 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(`Meeting Transcriber running on http://localhost:${PORT}`);
   console.log(`  Groq model: ${MODEL} (key set: ${keyIsSet()})`);
-  console.log(`  Summary: OpenRouter ${SUMMARY_MODEL} (key set: ${orKeyIsSet()})`);
+  console.log(`  Summary/Chat: Poolside ${POOL_MODEL} (key set: ${poolKeyIsSet()})`);
   console.log(`  Voice diarization: Deepgram ${DG_MODEL} (key set: ${dgKeyIsSet()})`);
   console.log(`  Zoom configured: ${zoom.keySet()} | Teams configured: ${teams.keySet()}`);
   console.log(`  Storage: ${process.env.DATABASE_URL ? 'PostgreSQL' : 'local JSON file'}`);
+  console.log(`  Auto-cleanup: deleting library entries older than ${RETENTION_DAYS} days, every 24h`);
 });
+
+async function runRetentionCleanup() {
+  try {
+    const cutoff = Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000;
+    const deleted = await store.deleteOlderThan(cutoff);
+    if (deleted > 0) console.log(`[cleanup] removed ${deleted} transcript(s) older than ${RETENTION_DAYS} days`);
+  } catch (e) {
+    console.error('[cleanup] error:', e.message);
+  }
+}
+
+setTimeout(runRetentionCleanup, 30 * 1000);
+setInterval(runRetentionCleanup, 24 * 60 * 60 * 1000);
 
 store.init().catch((e) => console.error('DB init error (using file storage):', e.message));
