@@ -1,0 +1,45 @@
+name: CI
+
+# Scope is deliberately narrow and honest: this is a syntax gate, not a test
+# suite. Recorda has no unit tests yet, so claiming more in the badge would be
+# worse than having no badge at all.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Syntax-check every JavaScript file
+        run: |
+          set -e
+          files=$(git ls-files '*.js')
+          echo "$files"
+          for f in $files; do
+            node --check "$f"
+            echo "ok  $f"
+          done
+
+      - name: The server module loads
+        run: node -e "require('./services/transcriptParser.js'); require('./services/store.js'); console.log('modules load')"
+
+      - name: No committed secrets
+        run: |
+          if git ls-files | grep -qx '.env'; then
+            echo '.env is committed - that is a leak'
+            exit 1
+          fi
+          echo 'no .env in the tree'

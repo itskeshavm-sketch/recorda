@@ -1,5 +1,5 @@
 {
-  "name": "meeting-transcriber",
+  "name": "recorda",
   "version": "1.0.0",
   "description": "AI meeting/audio to text transcriber — record, transcribe, summarize, and label speakers for free",
   "main": "server.js",

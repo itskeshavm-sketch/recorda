@@ -12,8 +12,8 @@ You need **Node.js 18+** and free API keys from at least the providers you want 
 
 ```bash
 # 1. Clone & install
-git clone <this-repo-url>
-cd meeting-transcriber
+git clone https://github.com/itskeshavm-sketch/recorda.git
+cd recorda
 npm install
 
 # 2. Create your .env from the template
@@ -52,7 +52,7 @@ Returns JSON showing which keys are detected and which models are loaded. If `ke
 ## Quick start (TL;DR for the impatient)
 
 ```bash
-cd meeting-transcriber
+cd recorda
 npm install
 # edit .env → set GROQ_API_KEY (free key from https://console.groq.com/keys)
 npm start
